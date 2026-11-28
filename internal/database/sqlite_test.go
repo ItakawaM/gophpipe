@@ -63,8 +63,8 @@ func TestSQLiteParamsString(t *testing.T) {
 	}
 }
 
-// queryPragmas is used to query SQLite pragma values.
-const queryPragmas string = `
+// selectPragmasQuery queries SQLite pragma values.
+const selectPragmasQuery string = `
 	SELECT
 	  (SELECT timeout FROM pragma_busy_timeout) AS busy_timeout,
 	  (SELECT journal_mode FROM pragma_journal_mode) AS journal_mode,
@@ -138,7 +138,7 @@ func TestNewSQLite(t *testing.T) {
 			// check if pragmas were applied correctly
 			var prag pragmas
 
-			row := db.QueryRowContext(ctx, queryPragmas)
+			row := db.QueryRowContext(ctx, selectPragmasQuery)
 			if err := row.Scan(
 				&prag.timeout,
 				&prag.journalMode,
@@ -247,5 +247,70 @@ func TestIsErrCode(t *testing.T) {
 		}
 
 		testutil.AssertEqual(t, IsErrCode(err, sqlite3.SQLITE_CANTOPEN), true)
+	})
+}
+
+// createTableQuery creates a test table.
+const createTableQuery string = `
+	CREATE TABLE test (
+    	id INTEGER PRIMARY KEY,
+    	label TEXT NOT NULL
+    );
+`
+
+// insertRowQuery inserts a row into the test table.
+const insertRowQuery string = `
+	INSERT INTO test (id, label)
+	VALUES (?, ?);
+`
+
+// selectRowQuery selects a single row from the test table.
+const selectRowQuery string = `
+	SELECT id, label FROM test LIMIT 1;
+`
+
+// TestSQLite tests SQLite reads and writes.
+func TestSQLite(t *testing.T) {
+	type result struct {
+		id    int
+		label string
+	}
+
+	t.Run("write then read", func(t *testing.T) {
+		want := result{
+			id:    1,
+			label: "write then read",
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		readers, writer := newSQLite(t, ctx, 2)
+
+		if _, err := writer.ExecContext(ctx, createTableQuery); err != nil {
+			t.Fatalf("ExecContext(createTableQuery) = %v", err)
+		}
+
+		if _, err := writer.ExecContext(ctx, insertRowQuery, want.id, want.label); err != nil {
+			t.Fatalf("ExecContext(insertTestQuery) = %v", err)
+		}
+
+		var got result
+		row := readers.QueryRowContext(ctx, selectRowQuery)
+		if err := row.Scan(&got.id, &got.label); err != nil {
+			t.Fatalf("Scan() = %v", err)
+		}
+
+		testutil.AssertEqual(t, want, got)
+	})
+
+	t.Run("reader write fails", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		readers, _ := newSQLite(t, ctx, 2)
+
+		_, err := readers.ExecContext(ctx, createTableQuery)
+		testutil.AssertSQLiteErrorCode(t, err, sqlite3.SQLITE_READONLY)
 	})
 }
