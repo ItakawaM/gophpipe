@@ -1,0 +1,231 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/ItakawaM/gophpipe/internal/database"
+	"github.com/ItakawaM/gophpipe/internal/models"
+	"github.com/google/uuid"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+const (
+	// retriesExceeded is an error message for sweeped tasks.
+	retriesExceeded string = "retries exceeded"
+)
+
+var _ models.TaskRepository = (*sqliteTaskRepository)(nil)
+
+// sqliteTaskRepository implements models.TaskRepository for SQLite.
+type sqliteTaskRepository struct {
+	db          *sql.DB
+	maxAttempts int
+}
+
+// NewSQLiteTaskRepository initializes models.TaskRepository for SQLite.
+//
+// It panics when db is nil or maxAttempts is less than 1.
+func NewSQLiteTaskRepository(db *sql.DB, maxAttempts int) models.TaskRepository {
+	if db == nil {
+		panic("newSQLiteTaskRepository: db is nil")
+	}
+
+	if maxAttempts < 1 {
+		panic("newSQLiteTaskRepository: maxAttempts is less than 1")
+	}
+
+	return &sqliteTaskRepository{
+		db:          db,
+		maxAttempts: maxAttempts,
+	}
+}
+
+// insertTaskSQL inserts a new task.
+const insertTaskSQL = `
+	INSERT INTO tasks (uuid, s3_path, status, visible_at)
+	VALUES (?, ?, ?, ?);
+`
+
+// Insert implements models.TaskRepository.
+func (s *sqliteTaskRepository) Insert(ctx context.Context, task *models.Task) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		insertTaskSQL,
+		task.UUID[:],
+		task.S3Path,
+		task.Status,
+		task.VisibleAt.Unix(),
+	)
+	if err != nil {
+		switch {
+		case database.IsErrCode(err, sqlite3.SQLITE_CONSTRAINT_CHECK):
+			return fmt.Errorf("%w: %w", models.ErrInvalidValue, err)
+
+		default:
+			return fmt.Errorf("%w: %w", models.ErrInternal, err)
+		}
+	}
+
+	return nil
+}
+
+// claimNextTasksSQL claims up to limit visible tasks.
+const claimNextTasksSQL = `
+	UPDATE tasks
+	SET 
+	    attempts = attempts + 1,
+		visible_at = ? -- now()
+	WHERE uuid IN (
+	    SELECT uuid FROM tasks
+	    WHERE status = ? AND attempts < ? AND visible_at <= ? -- now()
+	    ORDER BY visible_at
+	    LIMIT ?
+	) 
+	RETURNING uuid, s3_path;
+`
+
+// ClaimNext implements models.TaskRepository.
+func (s *sqliteTaskRepository) ClaimNext(ctx context.Context, limit int, timestamp time.Time, retry time.Duration) ([]models.Task, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		claimNextTasksSQL,
+		timestamp.Add(retry).Unix(),
+		models.TaskCreated,
+		s.maxAttempts,
+		timestamp.Unix(),
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
+	}
+	defer func(rows *sql.Rows) {
+		_ = rows.Close()
+	}(rows)
+
+	tasks := make([]models.Task, 0, limit)
+	for rows.Next() {
+		var task models.Task
+		if err := rows.Scan(
+			&task.UUID,
+			&task.S3Path,
+		); err != nil {
+			return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
+		}
+
+		tasks = append(tasks, task)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
+	}
+
+	return tasks, nil
+}
+
+// markTaskDoneSQL marks a created task as done.
+const markTaskDoneSQL = `
+	UPDATE tasks
+	SET status = ?
+	WHERE uuid = ? AND status = ?;
+`
+
+// MarkDone implements models.TaskRepository.
+func (s *sqliteTaskRepository) MarkDone(ctx context.Context, uuid uuid.UUID) error {
+	result, err := s.db.ExecContext(
+		ctx,
+		markTaskDoneSQL,
+		models.TaskDone,
+		uuid[:],
+		models.TaskCreated,
+	)
+	if err != nil {
+		return fmt.Errorf("%w: %w", models.ErrInternal, err)
+	}
+
+	// modernc RowsAffected does not error
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		return models.ErrNotFound
+	}
+
+	return nil
+}
+
+// markTaskFailedSQL marks a created task as failed.
+const markTaskFailedSQL = `
+	UPDATE tasks
+	SET 
+	    status = ?,
+		failed_at = ?,
+		last_error = ?
+	WHERE uuid = ? AND status = ?;
+`
+
+// MarkFailed implements models.TaskRepository.
+func (s *sqliteTaskRepository) MarkFailed(ctx context.Context, uuid uuid.UUID, lastError string) error {
+	result, err := s.db.ExecContext(
+		ctx,
+		markTaskFailedSQL,
+		models.TaskFailed,
+		time.Now().Unix(),
+		lastError,
+		uuid[:],
+		models.TaskCreated,
+	)
+	if err != nil {
+		return fmt.Errorf("%w: %w", models.ErrInternal, err)
+	}
+
+	// modernc RowsAffected does not error
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		return models.ErrNotFound
+	}
+
+	return nil
+}
+
+// sweepExpiredTasksSQL sweeps tasks that failed all of their retries.
+const sweepExpiredTasksSQL = `
+	UPDATE tasks
+	SET 
+	    status = ?,
+		failed_at = ?,
+		last_error = ?
+	WHERE status = ? AND attempts >= ? AND visible_at <= ? -- now()
+	RETURNING uuid;
+`
+
+// SweepExpired implements models.TaskRepository.
+func (s *sqliteTaskRepository) SweepExpired(ctx context.Context, timestamp time.Time) ([]models.Task, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		sweepExpiredTasksSQL,
+		models.TaskFailed,
+		timestamp.Unix(),
+		retriesExceeded,
+		models.TaskCreated,
+		s.maxAttempts,
+		timestamp.Unix(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
+	}
+	defer func(rows *sql.Rows) {
+		_ = rows.Close()
+	}(rows)
+
+	tasks := make([]models.Task, 0)
+	for rows.Next() {
+		var task models.Task
+		if err := rows.Scan(&task.UUID); err != nil {
+			return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
+		}
+
+		tasks = append(tasks, task)
+	}
+
+	return tasks, nil
+}

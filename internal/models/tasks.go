@@ -63,7 +63,7 @@ type TaskRepository interface {
 
 	// ClaimNext claims up to limit visible tasks to be processed and returns them.
 	// It increments their attempts and updates visibility based on retry.
-	ClaimNext(ctx context.Context, limit int, retry time.Duration) ([]Task, error)
+	ClaimNext(ctx context.Context, limit int, timestamp time.Time, retry time.Duration) ([]Task, error)
 
 	// MarkDone marks a task as done (TaskDone).
 	// Only created (TaskCreated) tasks can be marked as done.
@@ -83,5 +83,5 @@ type TaskRepository interface {
 	// SweepExpired marks all tasks with maxed failed retries
 	// as failed (TaskFailed) and sets their error message to"retries exceeded".
 	// It returns an array of UUIDs.
-	SweepExpired(ctx context.Context) ([]Task, error)
+	SweepExpired(ctx context.Context, timestamp time.Time) ([]Task, error)
 }
