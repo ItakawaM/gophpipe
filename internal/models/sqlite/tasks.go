@@ -61,6 +61,9 @@ func (s *sqliteTaskRepository) Insert(ctx context.Context, task *models.Task) er
 	)
 	if err != nil {
 		switch {
+		case database.IsErrCode(err, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY):
+			return fmt.Errorf("%w: %w", models.ErrAlreadyExists, err)
+
 		case database.IsErrCode(err, sqlite3.SQLITE_CONSTRAINT_CHECK):
 			return fmt.Errorf("%w: %w", models.ErrInvalidValue, err)
 
@@ -89,6 +92,10 @@ const claimNextTasksSQL = `
 
 // ClaimNext implements models.TaskRepository.
 func (s *sqliteTaskRepository) ClaimNext(ctx context.Context, limit int, timestamp time.Time, retry time.Duration) ([]models.Task, error) {
+	if limit <= 0 {
+		return []models.Task{}, nil
+	}
+
 	rows, err := s.db.QueryContext(
 		ctx,
 		claimNextTasksSQL,
@@ -225,6 +232,9 @@ func (s *sqliteTaskRepository) SweepExpired(ctx context.Context, timestamp time.
 		}
 
 		tasks = append(tasks, task)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
 	}
 
 	return tasks, nil
