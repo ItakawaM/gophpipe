@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/codecov.json
 ignore:
   - "internal/testutil"
+  - "internal/database/databasetest"
   - "gen"
 
 component_management:

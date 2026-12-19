@@ -86,7 +86,7 @@ func NewSQLite(ctx context.Context, params SQLiteParams) (*sql.DB, error) {
 // Otherwise, it returns false.
 func IsErrCode(err error, code int) bool {
 	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
-		return code == sqliteErr.Code()
+		return sqliteErr.Code() == code
 	}
 
 	return false

@@ -1,4 +1,4 @@
-package database
+package database_test
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ItakawaM/gophpipe/internal/database"
+	"github.com/ItakawaM/gophpipe/internal/database/databasetest"
 	"github.com/ItakawaM/gophpipe/internal/testutil"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -17,12 +19,12 @@ import (
 func TestSQLiteParamsString(t *testing.T) {
 	tests := []struct {
 		name string
-		p    SQLiteParams
+		p    database.SQLiteParams
 		want []string
 	}{
 		{
 			name: "reader pool 3 second busy timeout",
-			p: SQLiteParams{
+			p: database.SQLiteParams{
 				Path:        "data/app.db",
 				BusyTimeout: 3 * time.Second,
 				ReadOnly:    true,
@@ -32,7 +34,7 @@ func TestSQLiteParamsString(t *testing.T) {
 		},
 		{
 			name: "writer 1 second busy timeout",
-			p: SQLiteParams{
+			p: database.SQLiteParams{
 				Path:        "data/foo/app.db",
 				BusyTimeout: 1 * time.Second,
 				ReadOnly:    false,
@@ -76,14 +78,14 @@ const selectPragmasQuery string = `
 func TestNewSQLite(t *testing.T) {
 	tests := []struct {
 		name            string
-		p               SQLiteParams
+		p               database.SQLiteParams
 		timeout         time.Duration
 		wantConnections int
 	}{
 		{
 			name: "reader pool 3 second busy timeout",
-			p: SQLiteParams{
-				Path:        newSQLiteFile(t),
+			p: database.SQLiteParams{
+				Path:        databasetest.NewSQLiteFile(t),
 				BusyTimeout: 3 * time.Second,
 				ReadOnly:    true,
 				Connections: 8,
@@ -92,8 +94,8 @@ func TestNewSQLite(t *testing.T) {
 		},
 		{
 			name: "writer 1 second busy timeout",
-			p: SQLiteParams{
-				Path:        newSQLiteFile(t),
+			p: database.SQLiteParams{
+				Path:        databasetest.NewSQLiteFile(t),
 				BusyTimeout: 1 * time.Second,
 				ReadOnly:    false,
 				Connections: 1,
@@ -102,8 +104,8 @@ func TestNewSQLite(t *testing.T) {
 		},
 		{
 			name: "writer 2 second busy timeout with many connections",
-			p: SQLiteParams{
-				Path:        newSQLiteFile(t),
+			p: database.SQLiteParams{
+				Path:        databasetest.NewSQLiteFile(t),
 				BusyTimeout: 2 * time.Second,
 				ReadOnly:    false,
 				Connections: 10, // connections are forced to 1
@@ -124,7 +126,7 @@ func TestNewSQLite(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 
-			db, err := NewSQLite(ctx, tt.p)
+			db, err := database.NewSQLite(ctx, tt.p)
 			if err != nil {
 				t.Fatalf("NewSQLite() = %v", err)
 			}
@@ -164,7 +166,7 @@ func TestNewSQLite(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		db, err := NewSQLite(ctx, SQLiteParams{
+		db, err := database.NewSQLite(ctx, database.SQLiteParams{
 			Path:        filepath.Join(t.TempDir(), "something", "app.db"),
 			BusyTimeout: 3 * time.Second,
 			ReadOnly:    false,
@@ -182,8 +184,8 @@ func TestNewSQLite(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		cancel() // force timeout
 
-		db, err := NewSQLite(ctx, SQLiteParams{
-			Path:        newSQLiteFile(t),
+		db, err := database.NewSQLite(ctx, database.SQLiteParams{
+			Path:        databasetest.NewSQLiteFile(t),
 			BusyTimeout: 3 * time.Second,
 			ReadOnly:    false,
 			Connections: 0,
@@ -227,7 +229,7 @@ func TestIsErrCode(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testutil.AssertEqual(t, IsErrCode(tt.err, tt.code), tt.want)
+			testutil.AssertEqual(t, database.IsErrCode(tt.err, tt.code), tt.want)
 		})
 	}
 
@@ -235,7 +237,7 @@ func TestIsErrCode(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		db, err := NewSQLite(ctx, SQLiteParams{
+		db, err := database.NewSQLite(ctx, database.SQLiteParams{
 			Path:        filepath.Join(t.TempDir(), "something", "app.db"),
 			BusyTimeout: 3 * time.Second,
 			ReadOnly:    false,
@@ -246,7 +248,7 @@ func TestIsErrCode(t *testing.T) {
 			t.Fatalf("NewSQLite should have returned an error")
 		}
 
-		testutil.AssertEqual(t, IsErrCode(err, sqlite3.SQLITE_CANTOPEN), true)
+		testutil.AssertEqual(t, database.IsErrCode(err, sqlite3.SQLITE_CANTOPEN), true)
 	})
 }
 
@@ -285,7 +287,7 @@ func TestSQLite(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		readers, writer := newSQLite(t, ctx, 2)
+		readers, writer := databasetest.NewSQLite(t, ctx, 2)
 
 		if _, err := writer.ExecContext(ctx, createTableQuery); err != nil {
 			t.Fatalf("ExecContext(createTableQuery) = %v", err)
@@ -308,7 +310,7 @@ func TestSQLite(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		readers, _ := newSQLite(t, ctx, 2)
+		readers, _ := databasetest.NewSQLite(t, ctx, 2)
 
 		_, err := readers.ExecContext(ctx, createTableQuery)
 		testutil.AssertSQLiteErrorCode(t, err, sqlite3.SQLITE_READONLY)
