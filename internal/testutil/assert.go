@@ -1,3 +1,4 @@
+// Package testutil provides testing utilities.
 package testutil
 
 import (
@@ -10,5 +11,23 @@ func AssertEqual[T comparable](t *testing.T, got T, want T) {
 
 	if got != want {
 		t.Errorf("got: %v, want: %v", got, want)
+	}
+}
+
+// AssertSliceEqual checks got against want for equality.
+//
+// Slices got and want are equal if they have the same length
+// and the same elements in order.
+func AssertSliceEqual[T comparable](t *testing.T, got []T, want []T) {
+	t.Helper()
+
+	if len(got) != len(want) {
+		t.Errorf("got: %v, want: %v", got, want)
+	}
+
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("got: %v, want: %v", got, want)
+		}
 	}
 }
