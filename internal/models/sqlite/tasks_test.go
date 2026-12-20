@@ -18,7 +18,7 @@ const maxAttempts = 3
 
 // TestNewSQLiteTaskRepository tests repository creation and params validation.
 func TestNewSQLiteTaskRepository(t *testing.T) {
-	_, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	_, writer := databasetest.NewMigratedSQLite(t, 2)
 
 	tests := []struct {
 		name        string
@@ -64,42 +64,25 @@ func TestNewSQLiteTaskRepository(t *testing.T) {
 
 // TestEnqueue tests that a task is inserted correctly.
 func TestEnqueue(t *testing.T) {
-	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	readers, writer := databasetest.NewMigratedSQLite(t, 2)
 	repo := NewSQLiteTaskRepository(writer, maxAttempts)
-
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	tests := []struct {
 		name string
-		ctx  context.Context
 		task *models.Task
 		err  error
 	}{
 		{
 			name: "valid insert",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "some/path",
 				Status:    models.TaskCreated,
 				VisibleAt: time.Now(),
 			},
-		},
-		{
-			name: "canceled context",
-			ctx:  canceledCtx,
-			task: &models.Task{
-				UUID:      uuid.Must(uuid.NewV7()),
-				S3Path:    "some/path",
-				Status:    models.TaskCreated,
-				VisibleAt: time.Now(),
-			},
-			err: context.Canceled,
 		},
 		{
 			name: "broken constraint: empty s3_path",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "",
@@ -110,7 +93,6 @@ func TestEnqueue(t *testing.T) {
 		},
 		{
 			name: "broken constraint: invalid status",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "some/path",
@@ -121,7 +103,6 @@ func TestEnqueue(t *testing.T) {
 		},
 		{
 			name: "broken constraint: valid status that is not created",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "some/path",
@@ -132,7 +113,6 @@ func TestEnqueue(t *testing.T) {
 		},
 		{
 			name: "broken constraint: non-positive visible_at",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "some/path",
@@ -143,7 +123,6 @@ func TestEnqueue(t *testing.T) {
 		},
 		{
 			name: "broken constraint: attempts present",
-			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
 				S3Path:    "some/path",
@@ -157,7 +136,9 @@ func TestEnqueue(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := repo.Enqueue(tt.ctx, tt.task)
+			ctx := t.Context()
+
+			err := repo.Enqueue(ctx, tt.task)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
@@ -168,7 +149,7 @@ func TestEnqueue(t *testing.T) {
 				visibleAt int64
 			)
 
-			if err = readers.QueryRowContext(tt.ctx, "SELECT uuid, s3_path, status, attempts, visible_at FROM tasks WHERE uuid = ?", tt.task.UUID[:]).
+			if err = readers.QueryRowContext(ctx, "SELECT uuid, s3_path, status, attempts, visible_at FROM tasks WHERE uuid = ?", tt.task.UUID[:]).
 				Scan(&task.UUID, &task.S3Path, &task.Status, &task.Attempts, &visibleAt); err != nil {
 				t.Fatalf("Scan() error = %v", err)
 			}
@@ -182,28 +163,41 @@ func TestEnqueue(t *testing.T) {
 	}
 
 	t.Run("duplicate uuid", func(t *testing.T) {
+		ctx := t.Context()
+
 		task := &models.Task{
 			UUID:      uuid.Must(uuid.NewV7()),
 			S3Path:    "some/path",
 			Status:    models.TaskCreated,
 			VisibleAt: time.Now(),
 		}
-		if err := repo.Enqueue(context.Background(), task); err != nil {
+		if err := repo.Enqueue(ctx, task); err != nil {
 			t.Fatalf("Insert() error = %v", err)
 		}
 
-		err := repo.Enqueue(context.Background(), task)
+		err := repo.Enqueue(ctx, task)
 		testutil.AssertError(t, err, models.ErrAlreadyExists)
+	})
+
+	t.Run("canceled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		task := &models.Task{
+			UUID:      uuid.Must(uuid.NewV7()),
+			S3Path:    "some/path",
+			Status:    models.TaskCreated,
+			VisibleAt: time.Now(),
+		}
+		err := repo.Enqueue(ctx, task)
+		testutil.AssertError(t, err, context.Canceled)
 	})
 }
 
 // TestClaimNext tests that up to a limit of tasks are claimed correctly.
 func TestClaimNext(t *testing.T) {
-	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	readers, writer := databasetest.NewMigratedSQLite(t, 2)
 	repo := NewSQLiteTaskRepository(writer, maxAttempts)
-
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	// seeded tasks that can be claimed
 	var (
@@ -217,7 +211,6 @@ func TestClaimNext(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		ctx       context.Context
 		limit     int
 		timestamp time.Time
 		retry     time.Duration
@@ -226,7 +219,6 @@ func TestClaimNext(t *testing.T) {
 	}{
 		{
 			name:      "claim all",
-			ctx:       context.Background(),
 			limit:     20,
 			timestamp: time.Now(),
 			retry:     30 * time.Second,
@@ -234,7 +226,6 @@ func TestClaimNext(t *testing.T) {
 		},
 		{
 			name:      "claim 2 oldest",
-			ctx:       context.Background(),
 			limit:     2,
 			timestamp: time.Now(),
 			retry:     30 * time.Second,
@@ -242,7 +233,6 @@ func TestClaimNext(t *testing.T) {
 		},
 		{
 			name:      "claim 0",
-			ctx:       context.Background(),
 			limit:     0,
 			timestamp: time.Now(),
 			retry:     30 * time.Second,
@@ -250,27 +240,20 @@ func TestClaimNext(t *testing.T) {
 		},
 		{
 			name:      "claim expired processing without maxed attempts",
-			ctx:       context.Background(),
 			limit:     20,
 			timestamp: time.Now().Add(2 * time.Hour),
 			retry:     30 * time.Second,
 			want:      map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2, landscape: 2, intro: 3},
 		},
-		{
-			name:      "canceled context",
-			ctx:       canceledCtx,
-			limit:     4,
-			timestamp: time.Now(),
-			retry:     30 * time.Second,
-			err:       context.Canceled,
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+
 			seedDB(t, writer)
 
-			tasks, err := repo.ClaimNext(tt.ctx, tt.limit, tt.timestamp, tt.retry)
+			tasks, err := repo.ClaimNext(ctx, tt.limit, tt.timestamp, tt.retry)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
@@ -290,7 +273,7 @@ func TestClaimNext(t *testing.T) {
 					visibleAt int64
 				)
 
-				if err := readers.QueryRowContext(tt.ctx, "SELECT s3_path, status, attempts, visible_at FROM tasks WHERE uuid = ?", task.UUID[:]).
+				if err := readers.QueryRowContext(ctx, "SELECT s3_path, status, attempts, visible_at FROM tasks WHERE uuid = ?", task.UUID[:]).
 					Scan(&stored.S3Path, &stored.Status, &stored.Attempts, &visibleAt); err != nil {
 					t.Fatalf("Scan() error = %v", err)
 				}
@@ -302,59 +285,58 @@ func TestClaimNext(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("canceled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		seedDB(t, writer)
+
+		_, err := repo.ClaimNext(ctx, 2, time.Now(), 2*time.Second)
+		testutil.AssertError(t, err, context.Canceled)
+	})
 }
 
 // TestMarkDone tests that a created task is marked done.
 func TestMarkDone(t *testing.T) {
-	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	readers, writer := databasetest.NewMigratedSQLite(t, 2)
 	repo := NewSQLiteTaskRepository(writer, maxAttempts)
-
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	tests := []struct {
 		name string
-		ctx  context.Context
 		uuid uuid.UUID
 		err  error
 	}{
 		{
 			name: "valid mark done",
-			ctx:  context.Background(),
 			uuid: uuid.MustParse("0193D8A0000070008000000000000001"),
 		},
 		{
 			name: "missing: uuid does not match",
-			ctx:  context.Background(),
 			uuid: uuid.MustParse("0193D8A0000070008000000000000052"),
 			err:  models.ErrNotFound,
 		},
 		{
 			name: "missing: already marked",
-			ctx:  context.Background(),
 			uuid: uuid.MustParse("0193D8A0000070008000000000000023"),
 			err:  models.ErrNotFound,
-		},
-		{
-			name: "canceled context",
-			ctx:  canceledCtx,
-			uuid: uuid.Must(uuid.NewV7()),
-			err:  context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+
 			seedDB(t, writer)
 
-			err := repo.MarkDone(tt.ctx, tt.uuid)
+			err := repo.MarkDone(ctx, tt.uuid)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
 			}
 
 			var task models.Task
-			if err := readers.QueryRowContext(tt.ctx, "SELECT uuid, status FROM tasks WHERE uuid = ?", tt.uuid[:]).
+			if err := readers.QueryRowContext(ctx, "SELECT uuid, status FROM tasks WHERE uuid = ?", tt.uuid[:]).
 				Scan(&task.UUID, &task.Status); err != nil {
 				t.Fatalf("Scan() error = %v", err)
 			}
@@ -365,64 +347,65 @@ func TestMarkDone(t *testing.T) {
 	}
 
 	t.Run("missing: already done", func(t *testing.T) {
+		ctx := t.Context()
+
 		seedDB(t, writer)
 
 		id := uuid.MustParse("0193D8A0000070008000000000000001")
-		if err := repo.MarkDone(context.Background(), id); err != nil {
+		if err := repo.MarkDone(ctx, id); err != nil {
 			t.Fatalf("MarkDone() error = %v", err)
 		}
 
-		err := repo.MarkDone(context.Background(), id)
+		err := repo.MarkDone(ctx, id)
 		testutil.AssertError(t, err, models.ErrNotFound)
+	})
+
+	t.Run("canceled context", func(t *testing.T) {
+		seedDB(t, writer)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := repo.MarkDone(ctx, uuid.Must(uuid.NewV7()))
+		testutil.AssertError(t, err, context.Canceled)
 	})
 }
 
 // TestMarkFailed tests that a created task is marked failed.
 func TestMarkFailed(t *testing.T) {
-	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	readers, writer := databasetest.NewMigratedSQLite(t, 2)
 	repo := NewSQLiteTaskRepository(writer, maxAttempts)
-
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	tests := []struct {
 		name      string
-		ctx       context.Context
 		uuid      uuid.UUID
 		lastError string
 		err       error
 	}{
 		{
 			name:      "valid mark failed",
-			ctx:       context.Background(),
 			uuid:      uuid.MustParse("0193D8A0000070008000000000000001"),
 			lastError: "unprocessable entity",
 		},
 		{
 			name: "missing: uuid does not match",
-			ctx:  context.Background(),
 			uuid: uuid.MustParse("0193D8A0000070008000000000000052"),
 			err:  models.ErrNotFound,
 		},
 		{
 			name: "missing: already marked",
-			ctx:  context.Background(),
 			uuid: uuid.MustParse("0193D8A0000070008000000000000023"),
 			err:  models.ErrNotFound,
-		},
-		{
-			name: "canceled context",
-			ctx:  canceledCtx,
-			uuid: uuid.Must(uuid.NewV7()),
-			err:  context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+
 			seedDB(t, writer)
 
-			err := repo.MarkFailed(tt.ctx, tt.uuid, tt.lastError)
+			err := repo.MarkFailed(ctx, tt.uuid, tt.lastError)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
@@ -433,7 +416,7 @@ func TestMarkFailed(t *testing.T) {
 				failedAt sql.NullInt64
 			)
 
-			if err := readers.QueryRowContext(tt.ctx, "SELECT uuid, status, failed_at, last_error FROM tasks WHERE uuid = ?", tt.uuid[:]).
+			if err := readers.QueryRowContext(ctx, "SELECT uuid, status, failed_at, last_error FROM tasks WHERE uuid = ?", tt.uuid[:]).
 				Scan(&task.UUID, &task.Status, &failedAt, &task.LastError); err != nil {
 				t.Fatalf("Scan() error = %v", err)
 			}
@@ -446,64 +429,65 @@ func TestMarkFailed(t *testing.T) {
 	}
 
 	t.Run("missing: already done", func(t *testing.T) {
+		ctx := t.Context()
+
 		seedDB(t, writer)
 
 		id := uuid.MustParse("0193D8A0000070008000000000000001")
-		if err := repo.MarkDone(context.Background(), id); err != nil {
+		if err := repo.MarkDone(ctx, id); err != nil {
 			t.Fatalf("MarkDone() error = %v", err)
 		}
 
-		err := repo.MarkFailed(context.Background(), id, "too late")
+		err := repo.MarkFailed(ctx, id, "too late")
 		testutil.AssertError(t, err, models.ErrNotFound)
+	})
+
+	t.Run("canceled context", func(t *testing.T) {
+		seedDB(t, writer)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := repo.MarkFailed(ctx, uuid.Must(uuid.NewV7()), "too late")
+		testutil.AssertError(t, err, context.Canceled)
 	})
 }
 
 // TestSweepExpired tests that eligible tasks are sweeped and marked failed.
 func TestSweepExpired(t *testing.T) {
-	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
+	readers, writer := databasetest.NewMigratedSQLite(t, 2)
 	repo := NewSQLiteTaskRepository(writer, 1)
-
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 
 	tests := []struct {
 		name      string
-		ctx       context.Context
 		timestamp time.Time
 		wantTasks int
 		err       error
 	}{
 		{
 			name:      "sweep single expired",
-			ctx:       context.Background(),
 			timestamp: time.Now(),
 			wantTasks: 1,
 		},
 		{
 			name:      "nothing expired",
-			ctx:       context.Background(),
 			timestamp: time.Now().Add(-time.Hour),
 			wantTasks: 0,
 		},
 		{
 			name:      "sweep expired processing",
-			ctx:       context.Background(),
 			timestamp: time.Now().Add(2 * time.Hour),
 			wantTasks: 4,
-		},
-		{
-			name:      "canceled context",
-			ctx:       canceledCtx,
-			timestamp: time.Now(),
-			err:       context.Canceled,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+
 			seedDB(t, writer)
 
-			tasks, err := repo.SweepExpired(tt.ctx, tt.timestamp)
+			tasks, err := repo.SweepExpired(ctx, tt.timestamp)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
@@ -527,11 +511,21 @@ func TestSweepExpired(t *testing.T) {
 			`
 
 			var count int
-			if err := readers.QueryRowContext(tt.ctx, query, args...).Scan(&count); err != nil {
+			if err := readers.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 				t.Fatalf("Scan() error = %v", err)
 			}
 
 			testutil.AssertEqual(t, count, tt.wantTasks)
 		})
 	}
+
+	t.Run("canceled context", func(t *testing.T) {
+		seedDB(t, writer)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err := repo.SweepExpired(ctx, time.Now())
+		testutil.AssertError(t, err, context.Canceled)
+	})
 }
