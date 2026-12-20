@@ -62,7 +62,7 @@ func (p *SQLiteParams) String() string {
 func NewSQLite(ctx context.Context, params SQLiteParams) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", params.String())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sql.Open: %w", err)
 	}
 
 	// just a single writer connection
@@ -76,7 +76,7 @@ func NewSQLite(ctx context.Context, params SQLiteParams) (*sql.DB, error) {
 	if err := db.PingContext(ctx); err != nil {
 		// I am not even sure if this can happen
 		_ = db.Close()
-		return nil, err
+		return nil, fmt.Errorf("db.PingContext: %w", err)
 	}
 
 	return db, nil
