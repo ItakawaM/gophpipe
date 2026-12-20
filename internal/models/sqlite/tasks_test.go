@@ -62,8 +62,8 @@ func TestNewSQLiteTaskRepository(t *testing.T) {
 	}
 }
 
-// TestInsert tests that a task is inserted correctly.
-func TestInsert(t *testing.T) {
+// TestEnqueue tests that a task is inserted correctly.
+func TestEnqueue(t *testing.T) {
 	readers, writer := databasetest.NewMigratedSQLite(t, context.Background(), 2)
 	repo := NewSQLiteTaskRepository(writer, maxAttempts)
 
@@ -120,7 +120,18 @@ func TestInsert(t *testing.T) {
 			err: models.ErrInvalidValue,
 		},
 		{
-			name: "broken constraint: negative visible_at",
+			name: "broken constraint: valid status that is not created",
+			ctx:  context.Background(),
+			task: &models.Task{
+				UUID:      uuid.Must(uuid.NewV7()),
+				S3Path:    "some/path",
+				Status:    models.TaskFailed,
+				VisibleAt: time.Now(),
+			},
+			err: models.ErrInvalidValue,
+		},
+		{
+			name: "broken constraint: non-positive visible_at",
 			ctx:  context.Background(),
 			task: &models.Task{
 				UUID:      uuid.Must(uuid.NewV7()),
@@ -130,11 +141,23 @@ func TestInsert(t *testing.T) {
 			},
 			err: models.ErrInvalidValue,
 		},
+		{
+			name: "broken constraint: attempts present",
+			ctx:  context.Background(),
+			task: &models.Task{
+				UUID:      uuid.Must(uuid.NewV7()),
+				S3Path:    "some/path",
+				Status:    models.TaskCreated,
+				VisibleAt: time.Now(),
+				Attempts:  1,
+			},
+			err: models.ErrInvalidValue,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := repo.Insert(tt.ctx, tt.task)
+			err := repo.Enqueue(tt.ctx, tt.task)
 			testutil.AssertError(t, err, tt.err)
 			if tt.err != nil {
 				return
@@ -165,11 +188,11 @@ func TestInsert(t *testing.T) {
 			Status:    models.TaskCreated,
 			VisibleAt: time.Now(),
 		}
-		if err := repo.Insert(context.Background(), task); err != nil {
+		if err := repo.Enqueue(context.Background(), task); err != nil {
 			t.Fatalf("Insert() error = %v", err)
 		}
 
-		err := repo.Insert(context.Background(), task)
+		err := repo.Enqueue(context.Background(), task)
 		testutil.AssertError(t, err, models.ErrAlreadyExists)
 	})
 }

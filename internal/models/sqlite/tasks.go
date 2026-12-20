@@ -49,8 +49,16 @@ const insertTaskSQL = `
 	VALUES (?, ?, ?, ?);
 `
 
-// Insert implements models.TaskRepository.
-func (s *sqliteTaskRepository) Insert(ctx context.Context, task *models.Task) error {
+// Enqueue implements models.TaskRepository.
+func (s *sqliteTaskRepository) Enqueue(ctx context.Context, task *models.Task) error {
+	if task.Status != models.TaskCreated {
+		return fmt.Errorf("%w: only created tasks can be enqueued", models.ErrInvalidValue)
+	}
+
+	if task.Attempts != 0 || task.FailedAt.Valid || task.LastError.Valid {
+		return fmt.Errorf("%w: attempts, failed_at and last_error must be unset on insert", models.ErrInvalidValue)
+	}
+
 	_, err := s.db.ExecContext(
 		ctx,
 		insertTaskSQL,

@@ -56,10 +56,11 @@ type Task struct {
 //
 // All of the methods return ErrInternal on SQLite failures.
 type TaskRepository interface {
-	// Insert adds a new task record to the database.
+	// Enqueue adds a new created task (TaskCreated) record to the database.
 	//
-	// It returns ErrInvalidValue on a failed constraint check.
-	Insert(ctx context.Context, task *Task) error
+	// It returns ErrInvalidValue when status is not created,
+	// attempts are not 0, failed at or last error are present.
+	Enqueue(ctx context.Context, task *Task) error
 
 	// ClaimNext claims up to limit visible tasks to be processed and returns them.
 	// It increments their attempts and updates visibility based on retry.
