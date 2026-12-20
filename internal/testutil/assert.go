@@ -23,6 +23,7 @@ func AssertSliceEqual[T comparable](t *testing.T, got []T, want []T) {
 
 	if len(got) != len(want) {
 		t.Errorf("got: %v, want: %v", got, want)
+		return
 	}
 
 	for i := range got {

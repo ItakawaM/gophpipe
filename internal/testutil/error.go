@@ -12,6 +12,7 @@ func AssertPanic(t *testing.T, r any, wantPanic bool) {
 
 	if wantPanic && r == nil {
 		t.Errorf("expected panic, got none")
+		return
 	}
 
 	if !wantPanic && r != nil {
@@ -25,6 +26,7 @@ func AssertNilError(t *testing.T, got error, wantError bool) {
 
 	if wantError && got == nil {
 		t.Errorf("expected error, got none")
+		return
 	}
 
 	if !wantError && got != nil {

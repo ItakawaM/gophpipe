@@ -13,6 +13,7 @@ func AssertSQLiteErrorCode(t *testing.T, got error, want int) {
 
 	if got == nil {
 		t.Errorf("expected error, got none")
+		return
 	}
 
 	if err, ok := errors.AsType[*sqlite.Error](got); ok {
