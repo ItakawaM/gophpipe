@@ -209,41 +209,72 @@ func TestClaimNext(t *testing.T) {
 		intro     = uuid.MustParse("0193D8A0000070008000000000000012")
 	)
 
+	// seeds are relative to now: use a whole second so that fractions are explicit
+	now := time.Now().Truncate(time.Second)
+
 	tests := []struct {
-		name      string
-		limit     int
-		timestamp time.Time
-		retry     time.Duration
-		want      map[uuid.UUID]uint // attempts after the claim
-		err       error
+		name          string
+		limit         int
+		timestamp     time.Time
+		retry         time.Duration
+		want          map[uuid.UUID]uint // attempts after the claim
+		wantVisibleAt time.Time
+		err           error
 	}{
 		{
-			name:      "claim all",
-			limit:     20,
-			timestamp: time.Now(),
-			retry:     30 * time.Second,
-			want:      map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2},
+			name:          "claim all",
+			limit:         20,
+			timestamp:     now,
+			retry:         30 * time.Second,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2},
+			wantVisibleAt: now.Add(30 * time.Second),
 		},
 		{
-			name:      "claim 2 oldest",
-			limit:     2,
-			timestamp: time.Now(),
-			retry:     30 * time.Second,
-			want:      map[uuid.UUID]uint{cat: 1, dog: 1},
+			name:          "sub-second retry within the same second",
+			limit:         20,
+			timestamp:     now.Add(100 * time.Millisecond),
+			retry:         200 * time.Millisecond,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2},
+			wantVisibleAt: now.Add(time.Second),
+		},
+		{
+			name:          "sub-second retry crossing a second",
+			limit:         20,
+			timestamp:     now.Add(900 * time.Millisecond),
+			retry:         200 * time.Millisecond,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2},
+			wantVisibleAt: now.Add(2 * time.Second),
+		},
+		{
+			name:          "whole second retry with fractional timestamp",
+			limit:         20,
+			timestamp:     now.Add(900 * time.Millisecond),
+			retry:         time.Second,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2},
+			wantVisibleAt: now.Add(2 * time.Second),
+		},
+		{
+			name:          "claim 2 oldest",
+			limit:         2,
+			timestamp:     now,
+			retry:         30 * time.Second,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1},
+			wantVisibleAt: now.Add(30 * time.Second),
 		},
 		{
 			name:      "claim 0",
 			limit:     0,
-			timestamp: time.Now(),
+			timestamp: now,
 			retry:     30 * time.Second,
 			want:      map[uuid.UUID]uint{},
 		},
 		{
-			name:      "claim expired processing without maxed attempts",
-			limit:     20,
-			timestamp: time.Now().Add(2 * time.Hour),
-			retry:     30 * time.Second,
-			want:      map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2, landscape: 2, intro: 3},
+			name:          "claim expired processing without maxed attempts",
+			limit:         20,
+			timestamp:     now.Add(2 * time.Hour),
+			retry:         30 * time.Second,
+			want:          map[uuid.UUID]uint{cat: 1, dog: 1, report: 1, retried: 2, landscape: 2, intro: 3},
+			wantVisibleAt: now.Add(2*time.Hour + 30*time.Second),
 		},
 	}
 
@@ -281,10 +312,33 @@ func TestClaimNext(t *testing.T) {
 				testutil.AssertEqual(t, task.S3Path, stored.S3Path)
 				testutil.AssertEqual(t, stored.Status, models.TaskCreated)
 				testutil.AssertEqual(t, stored.Attempts, wantAttempts)
-				testutil.AssertEqual(t, visibleAt, tt.timestamp.Add(tt.retry).Unix())
+				testutil.AssertEqual(t, visibleAt, tt.wantVisibleAt.Unix())
 			}
 		})
 	}
+
+	t.Run("repeated claim at the same timestamp", func(t *testing.T) {
+		ctx := t.Context()
+
+		seedDB(t, writer)
+
+		timestamp := now.Add(100 * time.Millisecond)
+		retry := 200 * time.Millisecond
+
+		tasks, err := repo.ClaimNext(ctx, 20, timestamp, retry)
+		if err != nil {
+			t.Fatalf("ClaimNext() error = %v", err)
+		}
+
+		testutil.AssertEqual(t, len(tasks), 4)
+
+		tasks, err = repo.ClaimNext(ctx, 20, timestamp, retry)
+		if err != nil {
+			t.Fatalf("ClaimNext() error = %v", err)
+		}
+
+		testutil.AssertEqual(t, len(tasks), 0)
+	})
 
 	t.Run("canceled context", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
