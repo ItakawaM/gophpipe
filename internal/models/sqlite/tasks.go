@@ -103,7 +103,13 @@ func (s *sqliteTaskRepository) ClaimNext(ctx context.Context, limit int, timesta
 		return []models.Task{}, nil
 	}
 
-	args := []any{timestamp.Add(retry).Unix(), models.TaskCreated, s.maxAttempts, timestamp.Unix(), limit}
+	// visible_at is stored in whole seconds: round up to never retry early
+	visibleAt := timestamp.Add(retry)
+	if visibleAt.Nanosecond() > 0 {
+		visibleAt = visibleAt.Truncate(time.Second).Add(time.Second)
+	}
+
+	args := []any{visibleAt.Unix(), models.TaskCreated, s.maxAttempts, timestamp.Unix(), limit}
 
 	rows, err := s.db.QueryContext(
 		ctx,

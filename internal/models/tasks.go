@@ -64,6 +64,7 @@ type TaskRepository interface {
 
 	// ClaimNext claims up to limit visible tasks to be processed and returns them.
 	// It increments their attempts and updates visibility based on retry.
+	// The visibility deadline (timestamp + retry) is rounded up to the next whole second.
 	ClaimNext(ctx context.Context, limit int, timestamp time.Time, retry time.Duration) ([]Task, error)
 
 	// MarkDone marks a task as done (TaskDone).
