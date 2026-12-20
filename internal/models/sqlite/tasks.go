@@ -59,13 +59,12 @@ func (s *sqliteTaskRepository) Enqueue(ctx context.Context, task *models.Task) e
 		return fmt.Errorf("%w: attempts, failed_at and last_error must be unset on insert", models.ErrInvalidValue)
 	}
 
+	args := []any{task.UUID[:], task.S3Path, task.Status, task.VisibleAt.Unix()}
+
 	_, err := s.db.ExecContext(
 		ctx,
 		insertTaskSQL,
-		task.UUID[:],
-		task.S3Path,
-		task.Status,
-		task.VisibleAt.Unix(),
+		args...,
 	)
 	if err != nil {
 		switch {
@@ -104,14 +103,12 @@ func (s *sqliteTaskRepository) ClaimNext(ctx context.Context, limit int, timesta
 		return []models.Task{}, nil
 	}
 
+	args := []any{timestamp.Add(retry).Unix(), models.TaskCreated, s.maxAttempts, timestamp.Unix(), limit}
+
 	rows, err := s.db.QueryContext(
 		ctx,
 		claimNextTasksSQL,
-		timestamp.Add(retry).Unix(),
-		models.TaskCreated,
-		s.maxAttempts,
-		timestamp.Unix(),
-		limit,
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
@@ -148,12 +145,12 @@ const markTaskDoneSQL = `
 
 // MarkDone implements models.TaskRepository.
 func (s *sqliteTaskRepository) MarkDone(ctx context.Context, uuid uuid.UUID) error {
+	args := []any{models.TaskDone, uuid[:], models.TaskCreated}
+
 	result, err := s.db.ExecContext(
 		ctx,
 		markTaskDoneSQL,
-		models.TaskDone,
-		uuid[:],
-		models.TaskCreated,
+		args...,
 	)
 	if err != nil {
 		return fmt.Errorf("%w: %w", models.ErrInternal, err)
@@ -180,14 +177,12 @@ const markTaskFailedSQL = `
 
 // MarkFailed implements models.TaskRepository.
 func (s *sqliteTaskRepository) MarkFailed(ctx context.Context, uuid uuid.UUID, lastError string) error {
+	args := []any{models.TaskFailed, time.Now().Unix(), lastError, uuid[:], models.TaskCreated}
+
 	result, err := s.db.ExecContext(
 		ctx,
 		markTaskFailedSQL,
-		models.TaskFailed,
-		time.Now().Unix(),
-		lastError,
-		uuid[:],
-		models.TaskCreated,
+		args...,
 	)
 	if err != nil {
 		return fmt.Errorf("%w: %w", models.ErrInternal, err)
@@ -215,15 +210,12 @@ const sweepExpiredTasksSQL = `
 
 // SweepExpired implements models.TaskRepository.
 func (s *sqliteTaskRepository) SweepExpired(ctx context.Context, timestamp time.Time) ([]models.Task, error) {
+	args := []any{models.TaskFailed, timestamp.Unix(), retriesExceeded, models.TaskCreated, s.maxAttempts, timestamp.Unix()}
+
 	rows, err := s.db.QueryContext(
 		ctx,
 		sweepExpiredTasksSQL,
-		models.TaskFailed,
-		timestamp.Unix(),
-		retriesExceeded,
-		models.TaskCreated,
-		s.maxAttempts,
-		timestamp.Unix(),
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", models.ErrInternal, err)
