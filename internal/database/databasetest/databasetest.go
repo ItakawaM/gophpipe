@@ -1,7 +1,6 @@
 package databasetest
 
 import (
-	"context"
 	"database/sql"
 	"io/fs"
 	"path/filepath"
@@ -22,12 +21,12 @@ func NewSQLiteFile(t *testing.T) string {
 // NewSQLite creates a SQLite DB with a readers pool and a single writer.
 //
 // It closes all connections in a Cleanup.
-func NewSQLite(t *testing.T, ctx context.Context, connections int) (readers, writer *sql.DB) {
+func NewSQLite(t *testing.T, connections int) (readers, writer *sql.DB) {
 	t.Helper()
 
 	f := NewSQLiteFile(t)
 
-	writer, err := database.NewSQLite(ctx, database.SQLiteParams{
+	writer, err := database.NewSQLite(t.Context(), database.SQLiteParams{
 		Path:        f,
 		BusyTimeout: 3 * time.Second,
 		ReadOnly:    false,
@@ -40,7 +39,7 @@ func NewSQLite(t *testing.T, ctx context.Context, connections int) (readers, wri
 		_ = writer.Close()
 	})
 
-	readers, err = database.NewSQLite(ctx, database.SQLiteParams{
+	readers, err = database.NewSQLite(t.Context(), database.SQLiteParams{
 		Path:        f,
 		BusyTimeout: 3 * time.Second,
 		ReadOnly:    true,
@@ -60,10 +59,10 @@ func NewSQLite(t *testing.T, ctx context.Context, connections int) (readers, wri
 // It runs all of the migrations from data/migrations.
 //
 // It closes all connections in a Cleanup.
-func NewMigratedSQLite(t *testing.T, ctx context.Context, connections int) (readers, writer *sql.DB) {
+func NewMigratedSQLite(t *testing.T, connections int) (readers, writer *sql.DB) {
 	t.Helper()
 
-	readers, writer = NewSQLite(t, ctx, connections)
+	readers, writer = NewSQLite(t, connections)
 
 	files, err := fs.Glob(migrations.FS, "*.up.sql")
 	if err != nil {
@@ -79,7 +78,7 @@ func NewMigratedSQLite(t *testing.T, ctx context.Context, connections int) (read
 			t.Fatalf("fs.ReadFile(%v) = %v", file, err)
 		}
 
-		if _, err := writer.ExecContext(ctx, string(query)); err != nil {
+		if _, err := writer.ExecContext(t.Context(), string(query)); err != nil {
 			t.Fatalf("writer.ExecContext(%v) = %v", string(query), err)
 		}
 	}

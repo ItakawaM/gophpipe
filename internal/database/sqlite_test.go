@@ -123,8 +123,7 @@ func TestNewSQLite(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+			ctx := t.Context()
 
 			db, err := database.NewSQLite(ctx, tt.p)
 			if err != nil {
@@ -163,8 +162,7 @@ func TestNewSQLite(t *testing.T) {
 	}
 
 	t.Run("non-existed parent in db path", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		ctx := t.Context()
 
 		db, err := database.NewSQLite(ctx, database.SQLiteParams{
 			Path:        filepath.Join(t.TempDir(), "something", "app.db"),
@@ -181,8 +179,8 @@ func TestNewSQLite(t *testing.T) {
 	})
 
 	t.Run("canceled context", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		cancel() // force timeout
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
 
 		db, err := database.NewSQLite(ctx, database.SQLiteParams{
 			Path:        databasetest.NewSQLiteFile(t),
@@ -234,8 +232,7 @@ func TestIsErrCode(t *testing.T) {
 	}
 
 	t.Run("can't open error", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		ctx := t.Context()
 
 		db, err := database.NewSQLite(ctx, database.SQLiteParams{
 			Path:        filepath.Join(t.TempDir(), "something", "app.db"),
@@ -284,10 +281,9 @@ func TestSQLite(t *testing.T) {
 			label: "write then read",
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		ctx := t.Context()
 
-		readers, writer := databasetest.NewSQLite(t, ctx, 2)
+		readers, writer := databasetest.NewSQLite(t, 2)
 
 		if _, err := writer.ExecContext(ctx, createTableQuery); err != nil {
 			t.Fatalf("ExecContext(createTableQuery) = %v", err)
@@ -307,10 +303,9 @@ func TestSQLite(t *testing.T) {
 	})
 
 	t.Run("reader write fails", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+		ctx := t.Context()
 
-		readers, _ := databasetest.NewSQLite(t, ctx, 2)
+		readers, _ := databasetest.NewSQLite(t, 2)
 
 		_, err := readers.ExecContext(ctx, createTableQuery)
 		testutil.AssertSQLiteErrorCode(t, err, sqlite3.SQLITE_READONLY)
