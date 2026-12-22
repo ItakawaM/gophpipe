@@ -13,7 +13,7 @@ import (
 //
 // It returns EnvParsingError if the variable is required, but missing.
 func envString(key string, isRequired bool) (string, error) {
-	value := os.Getenv(key)
+	value := strings.TrimSpace(os.Getenv(key))
 	if isRequired && value == "" {
 		return "", &EnvParsingError{
 			key:    key,
@@ -29,7 +29,7 @@ func envString(key string, isRequired bool) (string, error) {
 // It returns EnvParsingError if the variable is empty
 // or is not a valid integer.
 func envInt(key string) (int, error) {
-	val := os.Getenv(key)
+	val := strings.TrimSpace(os.Getenv(key))
 	if val == "" {
 		return 0, &EnvParsingError{
 			key:    key,
@@ -53,7 +53,7 @@ func envInt(key string) (int, error) {
 // It returns EnvParsingError if the variable is empty
 // or is not a valid boolean.
 func envBool(key string) (bool, error) {
-	val := os.Getenv(key)
+	val := strings.TrimSpace(os.Getenv(key))
 	if val == "" {
 		return false, &EnvParsingError{
 			key:    key,
@@ -76,7 +76,7 @@ func envBool(key string) (bool, error) {
 //
 // It returns EnvParsingError if the variable is empty or is not allowed.
 func envEnum(key string, allowed ...string) (string, error) {
-	val := os.Getenv(key)
+	val := strings.TrimSpace(os.Getenv(key))
 	if val == "" {
 		return "", &EnvParsingError{
 			key:    key,
@@ -99,7 +99,7 @@ func envEnum(key string, allowed ...string) (string, error) {
 // It returns EnvParsingError if the variable is empty
 // or is not a valid duration.
 func envDuration(key string) (time.Duration, error) {
-	val := os.Getenv(key)
+	val := strings.TrimSpace(os.Getenv(key))
 	if val == "" {
 		return 0, &EnvParsingError{
 			key:    key,
