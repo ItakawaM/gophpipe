@@ -35,9 +35,16 @@ func TestEnvString(t *testing.T) {
 			want:       "",
 		},
 		{
-			name:       "empty required",
+			name:       "empty required 1",
 			key:        "user",
 			isRequired: true,
+			wantErr:    true,
+		},
+		{
+			name:       "empty required 2",
+			key:        "user",
+			isRequired: true,
+			want:       " ",
 			wantErr:    true,
 		},
 	}
@@ -97,9 +104,15 @@ func TestEnvInt(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "empty",
+			name:    "empty 1",
 			key:     "age",
 			value:   "",
+			wantErr: true,
+		},
+		{
+			name:    "empty 2",
+			key:     "age",
+			value:   " ",
 			wantErr: true,
 		},
 	}
@@ -207,9 +220,15 @@ func TestEnvBool(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "empty",
+			name:    "empty 1",
 			key:     "is_valid",
 			value:   "",
+			wantErr: true,
+		},
+		{
+			name:    "empty 2",
+			key:     "is_valid",
+			value:   " ",
 			wantErr: true,
 		},
 	}
@@ -266,8 +285,14 @@ func TestEnvEnum(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "empty 1",
+			key:     "type",
+			wantErr: true,
+		},
+		{
 			name:    "empty",
 			key:     "type",
+			want:    " ",
 			wantErr: true,
 		},
 	}
@@ -321,14 +346,26 @@ func TestEnvDuration(t *testing.T) {
 			want:  12*time.Hour + 25*time.Minute + 30*time.Second,
 		},
 		{
+			name:  "valid duration: negative",
+			key:   "dur",
+			value: "-1h",
+			want:  -1 * time.Hour,
+		},
+		{
 			name:    "not empty not duration",
 			key:     "dur",
 			value:   "anton",
 			wantErr: true,
 		},
 		{
-			name:    "empty",
+			name:    "empty 1",
 			key:     "dur",
+			wantErr: true,
+		},
+		{
+			name:    "empty 2",
+			key:     "dur",
+			value:   " ",
 			wantErr: true,
 		},
 	}
@@ -381,8 +418,13 @@ func TestIsValidIPv4(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "empty",
+			name: "empty 1",
 			val:  "",
+			want: false,
+		},
+		{
+			name: "empty 2",
+			val:  " ",
 			want: false,
 		},
 	}
