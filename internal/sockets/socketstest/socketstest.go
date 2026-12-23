@@ -1,24 +1,27 @@
-package sockets
+package socketstest
 
 import (
 	"testing"
 	"time"
 
+	"github.com/ItakawaM/gophpipe/internal/sockets"
 	"go.nanomsg.org/mangos/v3"
 	"go.nanomsg.org/mangos/v3/protocol"
+
+	// registers inproc transport
 	_ "go.nanomsg.org/mangos/v3/transport/inproc"
 )
 
-// newPair creates a sender and receiver of the provided protocol.
+// NewPair creates a sender and receiver of the provided protocol.
 // It uses inproc as transport and can be safely used in parallel tests.
 //
 // It closes the sockets in a Cleanup.
-func newPair(t *testing.T, newSender, newReceiver SocketFunc) (sender, receiver protocol.Socket) {
+func NewPair(t *testing.T, newSender, newReceiver sockets.SocketFunc) (sender, receiver protocol.Socket) {
 	t.Helper()
 
 	addr := "inproc://" + t.Name()
 
-	receiver, err := New(newReceiver, Option{
+	receiver, err := sockets.New(newReceiver, sockets.Option{
 		Key:   mangos.OptionRecvDeadline,
 		Value: time.Second,
 	})
@@ -26,19 +29,19 @@ func newPair(t *testing.T, newSender, newReceiver SocketFunc) (sender, receiver 
 		t.Fatalf("New(receiver) = %v", err)
 	}
 	t.Cleanup(func() {
-		Close(receiver)
+		sockets.Close(receiver)
 	})
 
 	if err := receiver.Listen(addr); err != nil {
 		t.Fatalf("Listen(%q) = %v", addr, err)
 	}
 
-	sender, err = New(newSender)
+	sender, err = sockets.New(newSender)
 	if err != nil {
 		t.Fatalf("New(sender) = %v", err)
 	}
 	t.Cleanup(func() {
-		Close(sender)
+		sockets.Close(sender)
 	})
 
 	if err := sender.Dial(addr); err != nil {

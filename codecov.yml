@@ -2,6 +2,7 @@
 ignore:
   - "internal/testutil"
   - "internal/database/databasetest"
+  - "internal/sockets/socketstest"
   - "gen"
 
 component_management:
