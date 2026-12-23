@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -12,61 +13,87 @@ import (
 )
 
 // TODO: ADD TESTS
-// TODO: ADD DOCUMENTATION
-// TODO: REFACTOR STRUCTS AND GLOBAL VARIABLES
 
+var (
+	// allowedTransports represents all of the allowed mangos transport implementations.
+	allowedTransports = []string{"tcp"}
+
+	// allowedLoggingFormats represents all of the allowed
+	// output formats of a logger.
+	allowedLoggingFormats = map[string]logging.HandlerType{
+		"json": logging.JSONHandler,
+		"text": logging.TextHandler,
+	}
+)
+
+// Config contains parsed and validated environmental variables.
 type Config struct {
 	Global GlobalConfig
 	Master MasterConfig
 	Worker WorkerConfig
 }
 
+// OutAddr returns an address for the fan-out socket.
+//
+// It may return a malformed value if the Config is invalid.
+func (c *Config) OutAddr() string {
+	return fmt.Sprintf("%s://%s:%d", c.Global.Transport, c.Master.Host, c.Master.FanOutPort)
+}
+
+// InAddr returns an address for the fan-in socket.
+//
+// It may return a malformed value if the Config is invalid.
+func (c *Config) InAddr() string {
+	return fmt.Sprintf("%s://%s:%d", c.Global.Transport, c.Master.Host, c.Master.FanInPort)
+}
+
+// GlobalConfig contains variables shared between Master and Worker.
 type GlobalConfig struct {
-	Transport         string
-	MaxAttempts       int
-	VisibilityTimeout time.Duration
+	Transport         string        `env:"TRANSPORT"`
+	MaxAttempts       int           `env:"MAX_ATTEMPTS"`
+	VisibilityTimeout time.Duration `env:"VISIBILITY_TIMEOUT"`
 	Logger            LoggerConfig
 }
 
-var allowedTransports = []string{"tcp"}
-
+// LoggerConfig contains variables scoped to logger configuration.
 type LoggerConfig struct {
-	Out   string
-	Type  logging.HandlerType
-	Level slog.Level
+	Out   string              `env:"LOG_OUT"`
+	Type  logging.HandlerType `env:"LOG_TYPE"`
+	Level slog.Level          `env:"LOG_LEVEL"`
 }
 
-var handlerTypes = map[string]logging.HandlerType{
-	"json": logging.JSONHandler,
-	"text": logging.TextHandler,
-}
-
+// MasterConfig contains variables scoped to the Master instance.
 type MasterConfig struct {
-	// TODO: ADD METHODS FOR PUSH/PULL ADDR CREATION
-
-	Name       string
-	Host       string
-	FanOutPort int
-	FanInPort  int
+	Name       string `env:"MASTER_NAME"`
+	Host       string `env:"MASTER_HOST"`
+	FanOutPort int    `env:"MASTER_FAN_OUT_PORT"`
+	FanInPort  int    `env:"MASTER_FAN_IN_PORT"`
 	SQLite     SQLiteConfig
 	Sockets    SocketsConfig
 }
 
+// SQLiteConfig contains variables scoped to SQLite configuration.
 type SQLiteConfig struct {
-	Filepath    string
-	BusyTimeout time.Duration
+	Filepath    string        `env:"MASTER_SQLITE_FILE"`
+	BusyTimeout time.Duration `env:"MASTER_SQLITE_BUSY_TIMEOUT"`
 }
 
+// SocketsConfig contains variables scoped to sockets configuration.
 type SocketsConfig struct {
-	SendQueueLength int
-	SendDeadLine    time.Duration
+	SendQueueLength int           `env:"MASTER_SOCKETS_SEND_QUEUE_LEN"`
+	SendDeadLine    time.Duration `env:"MASTER_SOCKETS_SEND_DEADLINE"`
 }
 
+// WorkerConfig contains variables scoped to the Worker instance.
 type WorkerConfig struct {
-	Name       string
-	Goroutines int
+	Name       string `env:"WORKER_NAME"`
+	Goroutines int    `env:"WORKER_GOROUTINES"`
 }
 
+// Load parses and validates environmental variables.
+//
+// It returns a joined error with all of the parsing and validation errors
+// for each variable.
 func (c *Config) Load() error {
 	var errs []error
 
@@ -119,11 +146,11 @@ func (c *LoggerConfig) load() error {
 		errs = append(errs, err)
 	}
 
-	t, err := envEnum("LOG_TYPE", slices.Collect(maps.Keys(handlerTypes))...)
+	t, err := envEnum("LOG_TYPE", slices.Collect(maps.Keys(allowedLoggingFormats))...)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	c.Type = handlerTypes[t]
+	c.Type = allowedLoggingFormats[t]
 
 	l, err := envString("LOG_LEVEL", true)
 	if err != nil {
