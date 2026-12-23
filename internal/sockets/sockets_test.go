@@ -1,4 +1,4 @@
-package sockets
+package sockets_test
 
 import (
 	"testing"
@@ -6,6 +6,8 @@ import (
 	"time"
 
 	pb "github.com/ItakawaM/gophpipe/gen/go/testutil/v1"
+	"github.com/ItakawaM/gophpipe/internal/sockets"
+	"github.com/ItakawaM/gophpipe/internal/sockets/socketstest"
 	"github.com/ItakawaM/gophpipe/internal/testutil"
 	"go.nanomsg.org/mangos/v3"
 	"go.nanomsg.org/mangos/v3/protocol"
@@ -18,8 +20,8 @@ import (
 func TestNew(t *testing.T) {
 	tests := []struct {
 		name    string
-		newSock SocketFunc
-		opts    []Option
+		newSock sockets.SocketFunc
+		opts    []sockets.Option
 		err     error
 	}{
 		{
@@ -30,7 +32,7 @@ func TestNew(t *testing.T) {
 		{
 			name:    "valid socket with options",
 			newSock: push.NewSocket,
-			opts: []Option{
+			opts: []sockets.Option{
 				{
 					Key:   mangos.OptionSendDeadline,
 					Value: 1 * time.Second,
@@ -39,30 +41,30 @@ func TestNew(t *testing.T) {
 		},
 		{
 			name: "invalid socket",
-			newSock: SocketFunc(func() (protocol.Socket, error) {
-				return nil, ErrInvalidSocket
+			newSock: sockets.SocketFunc(func() (protocol.Socket, error) {
+				return nil, sockets.ErrInvalidSocket
 			}),
 			opts: nil,
-			err:  ErrInvalidSocket,
+			err:  sockets.ErrInvalidSocket,
 		},
 		{
 			name:    "invalid options",
 			newSock: push.NewSocket,
-			opts: []Option{
+			opts: []sockets.Option{
 				{
 					Key:   "invalid",
 					Value: "invalid",
 				},
 			},
-			err: ErrInvalidOption,
+			err: sockets.ErrInvalidOption,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sock, err := New(tt.newSock, tt.opts...)
+			sock, err := sockets.New(tt.newSock, tt.opts...)
 			if err == nil {
-				Close(sock)
+				sockets.Close(sock)
 			}
 
 			testutil.AssertError(t, err, tt.err)
@@ -72,12 +74,12 @@ func TestNew(t *testing.T) {
 
 // TestClose tests that the socket is closed correctly.
 func TestClose(t *testing.T) {
-	sock, err := New(push.NewSocket)
+	sock, err := sockets.New(push.NewSocket)
 	if err != nil {
-		t.Fatalf("New() = %v", err)
+		t.Fatalf("sockets.New() = %v", err)
 	}
 
-	Close(sock)
+	sockets.Close(sock)
 
 	// socket is already closed
 	err = sock.Close()
@@ -88,8 +90,8 @@ func TestClose(t *testing.T) {
 func TestSendMessage(t *testing.T) {
 	tests := []struct {
 		name        string
-		newSock     SocketFunc
-		opts        []Option
+		newSock     sockets.SocketFunc
+		opts        []sockets.Option
 		message     proto.Message
 		wantElapsed time.Duration
 		err         error
@@ -107,7 +109,7 @@ func TestSendMessage(t *testing.T) {
 			message: &pb.Dummy{
 				Data: string([]byte{0xF0, 0x90, 0x8D}),
 			},
-			err: ErrInvalidMessage,
+			err: sockets.ErrInvalidMessage,
 		},
 		{
 			name:    "invalid socket",
@@ -120,7 +122,7 @@ func TestSendMessage(t *testing.T) {
 		{
 			name:    "timeout",
 			newSock: push.NewSocket,
-			opts: []Option{
+			opts: []sockets.Option{
 				{
 					Key: mangos.OptionSendDeadline,
 					// fake time is used
@@ -142,15 +144,15 @@ func TestSendMessage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				sock, err := New(tt.newSock, tt.opts...)
+				sock, err := sockets.New(tt.newSock, tt.opts...)
 				if err != nil {
-					t.Fatalf("New() = %v", err)
+					t.Fatalf("sockets.New() = %v", err)
 				}
-				defer Close(sock)
+				defer sockets.Close(sock)
 
 				start := time.Now()
 
-				err = SendMessage(sock, tt.message)
+				err = sockets.SendMessage(sock, tt.message)
 				testutil.AssertError(t, err, tt.err)
 				testutil.AssertEqual(t, time.Since(start), tt.wantElapsed)
 
@@ -160,13 +162,13 @@ func TestSendMessage(t *testing.T) {
 
 	// separate case for sending a message on a closed socket
 	t.Run("closed socket", func(t *testing.T) {
-		sock, err := New(push.NewSocket)
+		sock, err := sockets.New(push.NewSocket)
 		if err != nil {
-			t.Fatalf("New() = %v", err)
+			t.Fatalf("sockets.New() = %v", err)
 		}
-		Close(sock)
+		sockets.Close(sock)
 
-		err = SendMessage(sock, &pb.Dummy{})
+		err = sockets.SendMessage(sock, &pb.Dummy{})
 		testutil.AssertError(t, err, mangos.ErrClosed)
 	})
 }
@@ -175,8 +177,8 @@ func TestSendMessage(t *testing.T) {
 func TestReceiveMessage(t *testing.T) {
 	tests := []struct {
 		name        string
-		newSock     SocketFunc
-		opts        []Option
+		newSock     sockets.SocketFunc
+		opts        []sockets.Option
 		wantElapsed time.Duration
 		err         error
 	}{
@@ -189,7 +191,7 @@ func TestReceiveMessage(t *testing.T) {
 		{
 			name:    "timeout",
 			newSock: pull.NewSocket,
-			opts: []Option{
+			opts: []sockets.Option{
 				{
 					Key:   mangos.OptionRecvDeadline,
 					Value: 5 * time.Second,
@@ -203,16 +205,16 @@ func TestReceiveMessage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				sock, err := New(tt.newSock, tt.opts...)
+				sock, err := sockets.New(tt.newSock, tt.opts...)
 				if err != nil {
-					t.Fatalf("New() = %v", err)
+					t.Fatalf("sockets.New() = %v", err)
 				}
-				defer Close(sock)
+				defer sockets.Close(sock)
 
 				start := time.Now()
 
 				var dummy pb.Dummy
-				err = ReceiveMessage(sock, &dummy)
+				err = sockets.ReceiveMessage(sock, &dummy)
 				testutil.AssertError(t, err, tt.err)
 				testutil.AssertEqual(t, time.Since(start), tt.wantElapsed)
 			})
@@ -221,13 +223,13 @@ func TestReceiveMessage(t *testing.T) {
 
 	// separate case for receiving a message on a closed socket
 	t.Run("closed socket", func(t *testing.T) {
-		sock, err := New(pull.NewSocket)
+		sock, err := sockets.New(pull.NewSocket)
 		if err != nil {
-			t.Fatalf("New() = %v", err)
+			t.Fatalf("sockets.New() = %v", err)
 		}
-		Close(sock)
+		sockets.Close(sock)
 
-		err = ReceiveMessage(sock, &pb.Dummy{})
+		err = sockets.ReceiveMessage(sock, &pb.Dummy{})
 		testutil.AssertError(t, err, mangos.ErrClosed)
 	})
 }
@@ -253,14 +255,14 @@ func TestSockets(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sender, receiver := newPair(t, push.NewSocket, pull.NewSocket)
+			sender, receiver := socketstest.NewPair(t, push.NewSocket, pull.NewSocket)
 
-			if err := SendMessage(sender, tt.message); err != nil {
+			if err := sockets.SendMessage(sender, tt.message); err != nil {
 				t.Fatalf("SendMessage() = %v", err)
 			}
 
 			var out pb.Dummy
-			if err := ReceiveMessage(receiver, &out); err != nil {
+			if err := sockets.ReceiveMessage(receiver, &out); err != nil {
 				t.Fatalf("ReceiveMessage() = %v", err)
 			}
 
@@ -270,14 +272,14 @@ func TestSockets(t *testing.T) {
 
 	// separate case for receiving an invalid proto message
 	t.Run("invalid message", func(t *testing.T) {
-		sender, receiver := newPair(t, push.NewSocket, pull.NewSocket)
+		sender, receiver := socketstest.NewPair(t, push.NewSocket, pull.NewSocket)
 
 		if err := sender.Send([]byte{0xF0, 0x90, 0x8D}); err != nil {
 			t.Fatalf("Send() = %v", err)
 		}
 
 		var out pb.Dummy
-		err := ReceiveMessage(receiver, &out)
-		testutil.AssertError(t, err, ErrInvalidMessage)
+		err := sockets.ReceiveMessage(receiver, &out)
+		testutil.AssertError(t, err, sockets.ErrInvalidMessage)
 	})
 }
