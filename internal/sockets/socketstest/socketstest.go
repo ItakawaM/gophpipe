@@ -8,6 +8,7 @@ import (
 	"go.nanomsg.org/mangos/v3"
 	"go.nanomsg.org/mangos/v3/protocol"
 
+	// registers inproc transport
 	_ "go.nanomsg.org/mangos/v3/transport/inproc"
 )
 
