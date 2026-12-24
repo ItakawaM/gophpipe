@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -951,8 +952,10 @@ func TestMasterConfigLoad(t *testing.T) {
 // and validated correctly.
 func TestConfigLoad(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
-		conf := &MasterConfig{}
-		err := conf.load()
+		os.Clearenv()
+
+		conf := &Config{}
+		err := conf.Load()
 		testutil.AssertNilError(t, err, true)
 	})
 
@@ -1019,6 +1022,19 @@ func TestOutAddr(t *testing.T) {
 			},
 			want: "tcp://master:39999",
 		},
+		{
+			name: "tcp ipv6 localhost 39999",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:       "::1",
+					FanOutPort: 39999,
+				},
+			},
+			want: "tcp://[::1]:39999",
+		},
 	}
 
 	for _, tt := range tests {
@@ -1065,6 +1081,19 @@ func TestInAddr(t *testing.T) {
 				},
 			},
 			want: "tcp://master:40000",
+		},
+		{
+			name: "tcp ipv6 localhost 40000",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:      "::1",
+					FanInPort: 40000,
+				},
+			},
+			want: "tcp://[::1]:40000",
 		},
 	}
 
