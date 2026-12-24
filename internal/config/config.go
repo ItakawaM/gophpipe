@@ -26,6 +26,9 @@ var (
 	}
 )
 
+// `env:""` tags are purely cosmetic and don't serve any sort of purpose
+// aside from reminding me about the variables.
+
 // Config contains parsed and validated environmental variables.
 type Config struct {
 	Global GlobalConfig
@@ -196,6 +199,13 @@ func (c *MasterConfig) load() error {
 		errs = append(errs, &EnvValidationError{
 			key:    "MASTER_FAN_IN_PORT",
 			reason: "must be a valid port (0-65535)",
+		})
+	}
+
+	if c.FanInPort == c.FanOutPort {
+		errs = append(errs, &EnvValidationError{
+			key:    "MASTER_FAN_IN_PORT",
+			reason: "must differ from MASTER_FAN_OUT_PORT",
 		})
 	}
 
