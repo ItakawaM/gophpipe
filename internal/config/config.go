@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"time"
@@ -49,14 +50,14 @@ func formatInt(n int) string {
 //
 // It may return a malformed value if the Config is invalid.
 func (c *Config) OutAddr() string {
-	return fmt.Sprintf("%s://%s:%s", c.Global.Transport, c.Master.Host, formatInt(c.Master.FanOutPort))
+	return fmt.Sprintf("%s://%s", c.Global.Transport, net.JoinHostPort(c.Master.Host, formatInt(c.Master.FanOutPort)))
 }
 
 // InAddr returns an address for the fan-in socket.
 //
 // It may return a malformed value if the Config is invalid.
 func (c *Config) InAddr() string {
-	return fmt.Sprintf("%s://%s:%s", c.Global.Transport, c.Master.Host, formatInt(c.Master.FanInPort))
+	return fmt.Sprintf("%s://%s", c.Global.Transport, net.JoinHostPort(c.Master.Host, formatInt(c.Master.FanInPort)))
 }
 
 // GlobalConfig contains variables shared between Master and Worker.
@@ -103,6 +104,7 @@ type WorkerConfig struct {
 }
 
 // Load parses and validates environmental variables.
+// A malformed Config is returned on an error.
 //
 // It returns a joined error with all of the parsing and validation errors
 // for each variable.
@@ -197,7 +199,7 @@ func (c *MasterConfig) load() error {
 	} else if !isValidPort(c.FanOutPort) {
 		errs = append(errs, &EnvValidationError{
 			key:    "MASTER_FAN_OUT_PORT",
-			reason: "must be a valid port (0-65535)",
+			reason: "must be a valid port (1-65535)",
 		})
 	}
 
@@ -207,11 +209,11 @@ func (c *MasterConfig) load() error {
 	} else if !isValidPort(c.FanInPort) {
 		errs = append(errs, &EnvValidationError{
 			key:    "MASTER_FAN_IN_PORT",
-			reason: "must be a valid port (0-65535)",
+			reason: "must be a valid port (1-65535)",
 		})
 	}
 
-	if c.FanInPort == c.FanOutPort {
+	if isValidPort(c.FanInPort) && isValidPort(c.FanOutPort) && c.FanInPort == c.FanOutPort {
 		errs = append(errs, &EnvValidationError{
 			key:    "MASTER_FAN_IN_PORT",
 			reason: "must differ from MASTER_FAN_OUT_PORT",
