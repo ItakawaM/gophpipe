@@ -980,3 +980,97 @@ func TestConfigLoad(t *testing.T) {
 		testutil.AssertEqual(t, *conf, want)
 	})
 }
+
+// TestOutAddr tests that the fan out address is constructed correctly.
+func TestOutAddr(t *testing.T) {
+	tests := []struct {
+		name string
+		conf Config
+		want string
+	}{
+		{
+			name: "empty",
+			conf: Config{},
+			want: "://:",
+		},
+		{
+			name: "tcp 127.0.0.1 39999",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:       "127.0.0.1",
+					FanOutPort: 39999,
+				},
+			},
+			want: "tcp://127.0.0.1:39999",
+		},
+		{
+			name: "tcp hostname 39999",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:       "master",
+					FanOutPort: 39999,
+				},
+			},
+			want: "tcp://master:39999",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.AssertEqual(t, tt.conf.OutAddr(), tt.want)
+		})
+	}
+}
+
+// TestInAddr tests that the fan in address is constructed correctly.
+func TestInAddr(t *testing.T) {
+	tests := []struct {
+		name string
+		conf Config
+		want string
+	}{
+		{
+			name: "empty",
+			conf: Config{},
+			want: "://:",
+		},
+		{
+			name: "tcp 127.0.0.1 40000",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:      "127.0.0.1",
+					FanInPort: 40000,
+				},
+			},
+			want: "tcp://127.0.0.1:40000",
+		},
+		{
+			name: "tcp hostname 40000",
+			conf: Config{
+				Global: GlobalConfig{
+					Transport: "tcp",
+				},
+				Master: MasterConfig{
+					Host:      "master",
+					FanInPort: 40000,
+				},
+			},
+			want: "tcp://master:40000",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.AssertEqual(t, tt.conf.InAddr(), tt.want)
+		})
+	}
+}

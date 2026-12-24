@@ -7,12 +7,11 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ItakawaM/gophpipe/internal/logging"
 )
-
-// TODO: ADD TESTS
 
 var (
 	// allowedTransports represents all of the allowed mangos transport implementations.
@@ -36,18 +35,28 @@ type Config struct {
 	Worker WorkerConfig
 }
 
+// formatInt returns a string representation of an integer.
+// 0 is returned as an empty string.
+func formatInt(n int) string {
+	if n == 0 {
+		return ""
+	}
+
+	return strconv.Itoa(n)
+}
+
 // OutAddr returns an address for the fan-out socket.
 //
 // It may return a malformed value if the Config is invalid.
 func (c *Config) OutAddr() string {
-	return fmt.Sprintf("%s://%s:%d", c.Global.Transport, c.Master.Host, c.Master.FanOutPort)
+	return fmt.Sprintf("%s://%s:%s", c.Global.Transport, c.Master.Host, formatInt(c.Master.FanOutPort))
 }
 
 // InAddr returns an address for the fan-in socket.
 //
 // It may return a malformed value if the Config is invalid.
 func (c *Config) InAddr() string {
-	return fmt.Sprintf("%s://%s:%d", c.Global.Transport, c.Master.Host, c.Master.FanInPort)
+	return fmt.Sprintf("%s://%s:%s", c.Global.Transport, c.Master.Host, formatInt(c.Master.FanInPort))
 }
 
 // GlobalConfig contains variables shared between Master and Worker.
