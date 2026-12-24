@@ -10,6 +10,15 @@ component_management:
     statuses:
       - type: project
         target: auto
+
+  individual_components:
+    - component_id: internal
+      name: internal
+      paths:
+        - internal/**
+      statuses:
+        - type: project
+          target: 90%
 #
 #  individual_components:
 #    - component_id: id_1
